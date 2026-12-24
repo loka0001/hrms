@@ -117,6 +117,65 @@ class TestIncomeTaxComputation(HRMSTestSuite):
 		for key, val in expected_data.items():
 			self.assertEqual(result[1][0].get(key), val)
 
+	def test_exemption_is_limited_to_sub_category_maximum(self):
+		filters = frappe._dict(
+			{
+				"company": "_Test Company",
+				"payroll_period": self.payroll_period.name,
+				"employee": self.employee,
+				"consider_tax_exemption_declaration": 1,
+			}
+		)
+
+		# maximum of "_Test1 Sub Category" is 50,000 and of its category 1,00,000
+		frappe.qb.from_("Employee Tax Exemption Declaration").delete().run()
+		declaration = frappe.get_doc(
+			{
+				"doctype": "Employee Tax Exemption Declaration",
+				"employee": self.employee,
+				"payroll_period": self.payroll_period.name,
+				"company": "_Test Company",
+				"currency": "INR",
+				"declarations": [
+					{"exemption_sub_category": "_Test Sub Category", "amount": 20000},
+					{"exemption_sub_category": "_Test1 Sub Category", "amount": 75000},
+				],
+			}
+		).submit()
+
+		row = execute(filters)[1][0]
+		self.assertEqual(declaration.total_exemption_amount, 70000)
+		self.assertEqual(row.get("_test_category"), declaration.total_exemption_amount)
+		self.assertEqual(row.get("total_exemption"), 122400)
+
+		# proofs are used instead of the declaration and have the same limit
+		proof = frappe.get_doc(
+			{
+				"doctype": "Employee Tax Exemption Proof Submission",
+				"employee": self.employee,
+				"payroll_period": self.payroll_period.name,
+				"submission_date": self.payroll_period.start_date,
+				"currency": "INR",
+				"tax_exemption_proofs": [
+					{
+						"exemption_sub_category": "_Test Sub Category",
+						"type_of_proof": "Test",
+						"amount": 10000,
+					},
+					{
+						"exemption_sub_category": "_Test1 Sub Category",
+						"type_of_proof": "Test",
+						"amount": 60000,
+					},
+				],
+			}
+		).submit()
+
+		row = execute(filters)[1][0]
+		self.assertEqual(proof.exemption_amount, 60000)
+		self.assertEqual(row.get("_test_category"), proof.exemption_amount)
+		self.assertEqual(row.get("total_exemption"), 112400)
+
 	def test_employee_joined_after_payroll_period_is_excluded(self):
 		# employee joins after the payroll period ends -> employment does not overlap
 		# the period, so they must be excluded from the report (and not crash it while
