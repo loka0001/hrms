@@ -91,6 +91,72 @@ class TestSalarySlip(HRMSTestSuite):
 		self.assertEqual(leave_detail.used_leaves, 4)
 		self.assertEqual(leave_detail.available_leaves, 6)
 
+	def _make_slip_without_end_date(self, employee, start_date):
+		from hrms.payroll.doctype.salary_structure.test_salary_structure import make_salary_structure
+
+		salary_structure = make_salary_structure(
+			"Test Slip Without End Date",
+			"Monthly",
+			employee=employee,
+			company="_Test Company",
+			from_date=start_date,
+		)
+		return frappe.get_doc(
+			{
+				"doctype": "Salary Slip",
+				"employee": employee,
+				"company": "_Test Company",
+				"start_date": start_date,
+				"posting_date": start_date,
+				"payroll_frequency": "Monthly",
+				"salary_structure": salary_structure.name,
+				"currency": "INR",
+				"exchange_rate": 1,
+			}
+		)
+
+	def test_slip_without_end_date_for_future_joining(self):
+		start_date = get_first_day(add_months(nowdate(), 1))
+		employee = make_employee(
+			"test_future_joining@salary.com", company="_Test Company", date_of_joining=start_date
+		)
+
+		salary_slip = self._make_slip_without_end_date(employee, start_date).insert()
+
+		self.assertEqual(getdate(salary_slip.end_date), get_last_day(start_date))
+
+	def test_slip_without_end_date_is_checked_for_duplicates(self):
+		start_date = get_first_day(nowdate())
+		employee = make_employee(
+			"test_duplicate_slip@salary.com", company="_Test Company", date_of_joining=start_date
+		)
+
+		salary_slip = self._make_slip_without_end_date(employee, start_date)
+		duplicate = frappe.copy_doc(salary_slip)
+		salary_slip.insert()
+
+		self.assertRaisesRegex(frappe.ValidationError, "already created for this period", duplicate.insert)
+
+	def test_slip_without_end_date_is_withheld(self):
+		start_date = get_first_day(nowdate())
+		employee = make_employee(
+			"test_withheld_slip@salary.com", company="_Test Company", date_of_joining=start_date
+		)
+		withholding = frappe.get_doc(
+			{
+				"doctype": "Salary Withholding",
+				"employee": employee,
+				"payroll_frequency": "Monthly",
+				"from_date": start_date,
+				"number_of_withholding_cycles": 1,
+			}
+		)
+		withholding.submit()
+
+		salary_slip = self._make_slip_without_end_date(employee, start_date).insert()
+
+		self.assertEqual(salary_slip.salary_withholding, withholding.name)
+
 	def test_employee_status_inactive(self):
 		from hrms.payroll.doctype.salary_structure.test_salary_structure import make_salary_structure
 
