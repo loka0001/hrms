@@ -485,7 +485,10 @@ class PayrollEntry(Document):
 
 					if employee_wise_accounting_enabled:
 						self.set_employee_based_payroll_payable_entries(
-							component_type, item.employee, amount_against_cost_center
+							component_type,
+							item.employee,
+							amount_against_cost_center,
+							item.salary_structure,
 						)
 
 			account_details = self.get_account(component_dict=component_dict)
@@ -936,11 +939,13 @@ class PayrollEntry(Document):
 			employee_based_payroll_payable_entries = {
 			                'HREMP00004': {
 			                                'earnings': 83332.0,
-			                                'deductions': 2000.0
+			                                'deductions': 2000.0,
+			                                'salary_structure': 'Manager'
 			                },
 			                'HREMP00005': {
 			                                'earnings': 50000.0,
-			                                'deductions': 2000.0
+			                                'deductions': 2000.0,
+			                                'salary_structure': 'Executive'
 			                }
 			}
 			"""
@@ -949,19 +954,36 @@ class PayrollEntry(Document):
 					employee_details.get("deductions", 0) or 0
 				)
 
-				payable_amount = self.get_accounting_entries_and_payable_amount(
-					payroll_payable_account,
-					self.cost_center,
-					payable_amount,
-					currencies,
-					company_currency,
-					0,
-					accounting_dimensions,
-					precision,
-					entry_type="payable",
-					party=employee,
-					accounts=accounts,
+				exchange_rate, amount = self.get_amount_and_exchange_rate_for_journal_entry(
+					payroll_payable_account, payable_amount, company_currency, currencies
 				)
+				cost_centers = self.get_payroll_cost_centers_for_employee(
+					employee, employee_details.get("salary_structure")
+				)
+
+				# same split as the bank entry, so that the payable is cleared in every cost center
+				for cost_center, amount_against_cost_center in split_amount_by_cost_center(
+					amount, cost_centers, precision
+				):
+					if not amount_against_cost_center:
+						continue
+
+					accounts.append(
+						self.update_accounting_dimensions(
+							{
+								"account": payroll_payable_account,
+								"credit_in_account_currency": amount_against_cost_center,
+								"exchange_rate": flt(exchange_rate),
+								"reference_type": self.doctype,
+								"reference_name": self.name,
+								"party_type": "Employee",
+								"party": employee,
+								"cost_center": cost_center,
+								"project": self.project,
+							},
+							accounting_dimensions,
+						)
+					)
 		else:
 			payable_amount = self.get_accounting_entries_and_payable_amount(
 				payroll_payable_account,
