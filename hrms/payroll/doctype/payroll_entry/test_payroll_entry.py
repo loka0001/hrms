@@ -784,6 +784,19 @@ class TestPayrollEntry(HRMSTestSuite):
 
 		self.assertEqual(debit_entries, expected_entries)
 
+		# the accrual credits the payable in the cost centers that the bank entry debits
+		credit_entries = frappe.db.get_all(
+			"Journal Entry Account",
+			fields=["party", "account", "cost_center", "credit as debit", "debit as credit"],
+			filters={
+				"reference_type": "Payroll Entry",
+				"reference_name": payroll_entry.name,
+				"docstatus": 1,
+			},
+			order_by="party, cost_center",
+		)
+		self.assertEqual(credit_entries, expected_entries)
+
 	def test_validate_attendance(self):
 		company = frappe.get_doc("Company", "_Test Company")
 		employee = frappe.db.get_value("Employee", {"company": "_Test Company"})
